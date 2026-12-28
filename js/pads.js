@@ -112,7 +112,7 @@ const Pad = (() => {
       el.querySelectorAll("[data-op]").forEach(b => b.setAttribute("aria-pressed", st.op === b.dataset.op));
       const o = el.querySelector("output"); if (o) o.textContent = st.a || "–";
     };
-    const set = (r, c, v) => { st.r[r][c] = v; paint(); out(); };
+    const set = (r, c, v) => { st.r[r][c] = v; paint(); out(); if (typeof Live !== "undefined") Live.pop(cell(r, c)); };
     const step = (r, c, d) => { for (let k = c + d; k >= 0 && k < cols; k += d) { const b = cell(r, k); if (b) return b.focus(); } };
     el.onclick = e => {
       const b = e.target.closest("button"); if (!b) return; const r = +b.dataset.r, c = +b.dataset.c;
@@ -183,7 +183,7 @@ const Pad = (() => {
       };
       const end = ok => { sx = null; if (g) { g.remove(); g = null; } if (over) { over.classList.remove("over"); if (ok) put(over, b.dataset.v); over = null; } };
       b.onpointerup = () => end(true); b.onpointercancel = () => end(false);
-      b.onclick = () => { if (moved) { moved = false; return; } const n = empty(); if (n) put(n, b.dataset.v); };
+      b.onclick = () => { if (moved) { moved = false; return; } const n = empty(); if (n) { put(n, b.dataset.v); if (typeof Live !== "undefined") Live.fly(b, n); } };
     });
     paint();
   };

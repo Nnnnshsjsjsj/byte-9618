@@ -40,6 +40,7 @@ const prog = c => { const L = BANK[c], m = L.reduce((s, x) => s + x.max, 0), g =
 const isOn = c => prog(c).p >= 70;
 const dueList = () => Object.keys(S.a).filter(id => S.a[id].due <= Date.now()).map(id => { try { return find(id); } catch (e) {} }).filter(Boolean).sort((x, y) => S.a[x.id].due - S.a[y.id].due);
 const record = (x, i, got) => {
+  const was = isOn(x.ch);
   const a = S.a[x.id] || (S.a[x.id] = { p: [], l: [], n: 0, b: 0 });
   a.p[i] = Math.max(a.p[i] || 0, got); a.l[i] = got; a.n++; a.t = Date.now();
   if (x.parts.every((_, k) => a.l[k] != null)) {
@@ -47,7 +48,7 @@ const record = (x, i, got) => {
     a.b = f >= .8 ? Math.min(4, first ? (a.b || 0) + 1 : a.b || 1) : 0;
     const d = new Date(); d.setHours(4, 0, 0, 0); a.due = +d + Math.max(1, GAP[a.b]) * DAY;
   } else a.due = a.due || Date.now() + DAY;
-  save(); chrome();
+  save(); chrome(); if (!was && isOn(x.ch)) Live.unlocked(CH[x.ch - 1]);
 };
 const plural = (n, a, b, c) => n % 10 == 1 && n % 100 != 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c;
 const pts = n => n + " " + plural(n, "балл", "балла", "баллов");
@@ -152,14 +153,14 @@ const bindPart = (el, x, i) => {
   ta.oninput = () => { S.d[k] = ta.value; save(); };
   ta.onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); btn.click(); } };
   bindPad(el, x, i, S.w);
-  const draw = (r, note) => {
+  const draw = (r, note, was) => {
     const cls = r.got >= p[1] ? "full" : r.got ? "" : "zero", miss = p[1] - r.got;
     const hits = p[2].filter((_, j) => r.hit[j]).map(Grade.text);
     out.innerHTML = `<div class="res ${cls}"><div class="hd">${pips(r.got, p[1])}${r.got} из ${pts(p[1]).replace(/^\d+ (балл|балла|баллов)$/, m => m.split(" ")[0] + (p[1] % 10 == 1 && p[1] != 11 ? " балла" : " баллов"))}</div>
       ${r.note ? `<p>${esc(r.note)}</p>` : ""}${note ? `<p>${esc(note)}</p>` : ""}
       ${r.by === "quick" && hits.length ? `<ul>${hits.map(h => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}
       ${r.by === "quick" ? `<p>${miss ? `Не хватает ещё ${miss}. Дополни ответ и проверь снова.` : "Всё, что нужно для полного балла, есть."} Это быстрая проверка по ключевым словам, она может ошибиться: сверься с mark scheme.${Grade.inClaude() ? "" : ` <a href="https://claude.ai/new?q=${encodeURIComponent(Grade.markPrompt(x, p, ta.value).replace(/Return only JSON[\s\S]*$/, "Finish with the mark out of " + p[1] + "."))}" target="_blank" rel="noopener">Спросить Claude</a>`}</p>` : ""}</div>`;
-    btn.textContent = miss ? "Проверить ещё раз" : "Проверить";
+    btn.textContent = miss ? "Проверить ещё раз" : "Проверить"; Live.result(el, r.got, p[1], was);
   };
   const scheme = () => {
     shown = true;
@@ -168,14 +169,14 @@ const bindPart = (el, x, i) => {
       const hit = p[2].map((_, j) => $(`[data-j="${j}"]`, box).checked), full = p[2].some((q, j) => hit[j] && q.startsWith("== "));
       last = { got: full ? p[1] : Math.min(p[1], hit.filter(Boolean).length), hit, by: "self" };
       const a = S.a[x.id]; if (a && a.p[i] != null) a.p[i] = Math.min(a.p[i], last.got);
-      record(x, i, last.got); draw(last, "Балл поставлен по твоим отметкам."); segs(x);
+      const was = a && a.p[i]; record(x, i, last.got); draw(last, "Балл поставлен по твоим отметкам.", was); segs(x);
     });
     $(".msb", el).textContent = "Скрыть mark scheme";
   };
   $(".msb", el).onclick = () => { if (shown) { shown = false; box.innerHTML = ""; $(".msb", el).textContent = "Показать mark scheme"; } else scheme(); };
   btn.onclick = async () => {
     const v = ta.value.trim();
-    if (!v) { out.innerHTML = `<div class="res"><p style="margin:0">${ta.hidden ? "Сначала заполни клеточки до конца." : "Сначала напиши ответ, хотя бы одну мысль."}</p></div>`; if (!ta.hidden) ta.focus(); return; }
+    if (!v) { out.innerHTML = `<div class="res"><p style="margin:0">${ta.hidden ? "Сначала заполни клеточки до конца." : "Сначала напиши ответ, хотя бы одну мысль."}</p></div>`; Live.shake(ta.hidden ? $(".calc", el) : ta); if (!ta.hidden) ta.focus(); return; }
     let note = "";
     if (Grade.on()) {
       btn.disabled = true; btn.innerHTML = `<i class="spin"></i>Читаю ответ`;
@@ -183,7 +184,7 @@ const bindPart = (el, x, i) => {
       btn.disabled = false;
     } else last = null;
     if (!last) last = Grade.quick(p, v);
-    record(x, i, last.got); draw(last, note); if (shown) scheme(); segs(x);
+    const was = S.a[x.id] && S.a[x.id].p[i]; record(x, i, last.got); draw(last, note, was); if (shown) scheme(); segs(x);
   };
 };
 const segs = cur => { $$(".segs a").forEach(a => { const x = find(a.dataset.id); a.className = !x || !tried(x) ? "" : score(x) >= x.max ? "full" : "half"; }); };
@@ -196,10 +197,10 @@ V.q = id => {
     <div class="segs">${Q.ids.map((d, j) => `<a href="#q-${d}" data-id="${d}" aria-label="Вопрос ${j + 1}" ${d === id ? 'aria-current="true"' : ""}><i></i></a>`).join("")}</div></div></section>
   <div class="in work" style="${vars(x.ch)}"><div><div class="stem">${rich(x.stem)}</div>${x.parts.map((_, j) => partHTML(x, j)).join("")}
     <div class="pn">${prev ? `<a class="btn ghost" href="#q-${prev}">Назад</a>` : "<span></span>"}${next ? `<a class="btn" href="#q-${next}">Следующий вопрос</a>` : `<a class="btn" href="#${Q.from}">Закончить</a>`}</div></div>
-  <aside class="aside"><div class="extra"><h3>${x.sub} ${esc(c.subs[x.sub] || "")}</h3><p class="mute">${pts(x.max)}, около ${Math.max(1, Math.round(x.max * 1.2))} мин на экзамене${x.ai ? ". Вопрос написал Claude, числа в нём стоит перепроверить" : ""}</p></div>
+  <aside class="aside">${Live.Bit.html}<div class="extra"><h3>${x.sub} ${esc(c.subs[x.sub] || "")}</h3><p class="mute">${pts(x.max)}, около ${Math.max(1, Math.round(x.max * 1.2))} мин на экзамене${x.ai ? ". Вопрос написал Claude, числа в нём стоит перепроверить" : ""}</p></div>
     ${x.hint ? `<details><summary>Подсказка</summary><p>${esc(x.hint)}</p></details>` : ""}
     <div class="extra"><h3>Проверка</h3><p class="mute">${Grade.on() ? "Ответ читает Claude и объясняет, чего не хватает." : `Быстрая, по ключевым словам. <a href="#checking">Включить Claude</a>`} Ctrl или ⌘ + Enter проверяет часть.</p></div></aside></div>`;
-  $$(".part").forEach(el => bindPart(el, x, +el.dataset.i)); segs(x);
+  $$(".part").forEach(el => bindPart(el, x, +el.dataset.i)); segs(x); Live.Bit.mount(x.ch);
 };
 
 V.drill = () => {
@@ -210,7 +211,7 @@ V.drill = () => {
     <h2 style="margin-top:44px">Точность</h2><div class="tal" id="tal"></div></section>`;
   const tal = () => { const L = ids.filter(d => S.r[d]); $("#tal").innerHTML = L.length ? L.map(d => { const [a, b] = S.r[d]; return `<div><span>${Drill.T[d][0]}: <b>${a} из ${b}</b></span><div class="bar"><i style="width:${a / b * 100}%"></i></div></div>`; }).join("") : `<p class="mute">Реши первую задачу, и здесь появится счёт по каждому типу.</p>`; };
   const nw = () => {
-    done = false; q = Drill.make(set[Math.floor(Math.random() * set.length)]); $("#ask").textContent = q.ask; $("#big").textContent = q.big; $("#ans").value = ""; $("#o").innerHTML = ""; $("#ok").textContent = "Проверить"; $("#skip").hidden = false;
+    done = false; q = Drill.make(set[Math.floor(Math.random() * set.length)]); $("#ask").textContent = q.ask; $("#big").textContent = q.big; Live.roll($("#big")); $("#ans").value = ""; $("#o").innerHTML = ""; $("#ok").textContent = "Проверить"; $("#skip").hidden = false;
     const el = document.createElement("div"); $("#dp").replaceChildren(el); let live = false;
     Pad.mount(el, Pad.drill(q), { self: S.r._self }, (t, v) => { if (live && !done) $("#ans").value = q.bits ? v.replace(/(.{4})(?=.)/, "$1 ") : v; }); live = true;
     el.addEventListener("change", e => { if (e.target.type === "checkbox") { S.r._self = e.target.checked; save(); } });
@@ -221,6 +222,7 @@ V.drill = () => {
     const y = Drill.ok(q, v); done = true; streak = y ? streak + 1 : 0; const r = S.r[q.id] || [0, 0]; S.r[q.id] = [r[0] + y, r[1] + 1]; save(); tal();
     $("#str").textContent = streak > 1 ? streak + " подряд" : ""; $("#ok").textContent = "Дальше"; $("#skip").hidden = true;
     $("#o").innerHTML = `<div class="res ${y ? "full" : ""}"><div class="hd">${y ? "Верно" : "Нет, правильно: " + esc(q.bits ? q.ans.replace(/(.{4})(?=.)/, "$1 ") : q.ans)}</div><p class="mono">${esc(q.how)}</p></div>`;
+    if (y) Live.burst($("#ok"), streak > 4 ? 40 : 14); else Live.shake($("#o"));
   };
   $("#skip").onclick = nw;
   $$(".chips input").forEach(c => c.onchange = () => { const s = $$(".chips input:checked").map(z => z.value); if (!s.length) { c.checked = true; return; } set = S.r._set = s; save(); if (!done && !set.includes(q.id)) nw(); });
@@ -255,13 +257,14 @@ const mockRun = () => {
     const jobs = L.flatMap(x => x.parts.map((p, i) => ({ x, p, i, v: (S.m.ans[x.id + "." + i] || "").trim() }))), res = {}; let by = Grade.on() ? "ai" : "quick", at = 0;
     const work = async () => { while (at < jobs.length) { const j = jobs[at++]; let r = null; if (j.v && Grade.on()) try { r = await Grade.ai(j.x, j.p, j.v); } catch (e) { by = "mixed"; } if (!r) r = j.v ? Grade.quick(j.p, j.v) : { got: 0, hit: [] }; res[j.x.id + "." + j.i] = r.got; if (j.v) S.w[j.x.id + "." + j.i] = (S.m.w || {})[j.x.id + "." + j.i]; S.d[j.x.id + "." + j.i] = j.v || S.d[j.x.id + "." + j.i] || ""; record(j.x, j.i, r.got); } };
     await Promise.all([work(), work(), work()]);
-    S.m.res = res; S.m.by = by; S.m.done = Date.now(); save(); if (location.hash === "#mock") { route(); scrollTo(0, 0); }
+    S.m.res = res; S.m.by = by; S.m.done = Date.now(); save(); if (location.hash === "#mock") { route(); scrollTo(0, 0); Live.enter(); }
   };
   $("#fin").onclick = $("#fin2").onclick = finish; $("#quit").onclick = () => { S.m = null; save(); route(); };
   clearInterval(tick); clock(); if (S.m && S.m.end > Date.now()) tick = setInterval(clock, 1000);
 };
 const mockEnd = () => {
   const L = S.m.ids.map(find).filter(Boolean), sc1 = x => x.parts.reduce((s, _, i) => s + (S.m.res[x.id + "." + i] || 0), 0), got = L.reduce((s, x) => s + sc1(x), 0), chs = [...new Set(L.map(x => x.ch))];
+  view.dataset.pc = got / S.m.sum * 100;
   view.innerHTML = `<section class="sunny"><div class="in pad"><h1 style="font-size:24px">Результат пробника</h1><div class="final">${got}/${S.m.sum}</div><p style="font-size:18px;margin-top:14px">${Math.round(got / S.m.sum * 100)}% баллов.${S.m.by === "ai" ? "" : " Часть ответов проверена по ключевым словам, поэтому балл приблизительный: открой вопросы и сверься с mark scheme."}</p><div class="acts" style="margin-top:22px"><button class="btn" id="err">Разобрать ошибки</button><button class="btn ghost" id="again">Новый пробник</button></div></div></section>
   <section class="in pad"><h2>По главам</h2><div class="rows">${chs.map(c => { const l = L.filter(x => x.ch === c), m = l.reduce((s, x) => s + x.max, 0), g = l.reduce((s, x) => s + sc1(x), 0); return `<div style="${vars(c)}"><span>${CH[c - 1].t}</span><div class="bar"><i style="width:${g / m * 100}%"></i></div><b>${g}/${m}</b></div>`; }).join("")}</div></section>`;
   $("#again").onclick = () => { S.m = null; save(); route(); };
@@ -280,25 +283,36 @@ V.review = () => {
 V.checking = () => {
   view.innerHTML = `<section class="in pad text"><h1>Как проверяются ответы</h1>
   <h2>Быстрая проверка</h2><p>Работает всегда и без интернета после загрузки. Сайт ищет в ответе ключевые термины и точные числа из mark scheme. Смысл фразы он не понимает, поэтому после проверки открой mark scheme и поправь отметки сам.</p>
-  <h2>Проверка с Claude</h2>${Grade.inClaude() ? `<p>Включена. Claude читает каждый ответ, ставит баллы по mark scheme и подсказывает, какой идеи не хватает. Ещё он пишет новые вопросы на странице главы.</p>` : `<p>Claude читает ответ целиком, ставит баллы и подсказывает, какой идеи не хватает. Для этого нужен твой ключ Anthropic API, запросы оплачиваются с твоего аккаунта Anthropic.</p>
+  <h2>Проверка с Claude</h2>${Grade.inClaude() ? `<p>Включена. Claude читает каждый ответ, ставит баллы по mark scheme и подсказывает, какой идеи не хватает. Ещё он пишет новые вопросы на странице главы.</p>` : `<p>Claude читает ответ целиком, ставит баллы, подсказывает, какой идеи не хватает, и пишет новые вопросы. Для этого нужен твой ключ Claude API.</p>
+  <ol><li>Открой <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console, раздел API keys</a>, и создай отдельный ключ для этого сайта.</li><li>Вставь ключ сюда. Сайт сразу проверит, работает ли он.</li></ol>
+  <p class="mute">Запросы оплачиваются с баланса Claude Console. В планы Max и Team входят ежемесячные API credits, их надо один раз активировать: <a href="https://support.claude.com/en/articles/17154008-api-credits-for-max-and-team-plans" target="_blank" rel="noopener">как это сделать</a>.</p>
   <form id="kf"><label for="key" style="font-weight:600">API key</label><input type="password" id="key" autocomplete="off" placeholder="${Grade.hasKey() ? "Ключ сохранён" : "sk-ant-…"}" style="margin-top:8px"><div class="acts" style="margin-top:12px"><button class="btn sm">Сохранить ключ</button>${Grade.hasKey() ? `<button class="link" type="button" id="del">Удалить ключ</button>` : ""}</div><p id="km" role="status"></p></form>
   <p class="mute">Ключ хранится только в этом браузере и отправляется только в api.anthropic.com. Не вводи его на чужом компьютере и поставь лимит расходов в консоли Anthropic.</p>
   <p>Без ключа под каждым ответом есть ссылка «Спросить Claude»: она откроет claude.ai с готовым запросом.</p>`}
   <h2>Прогресс</h2><p>Черновики, баллы и расписание повторов ${Grade.inClaude() ? "сохраняются вместе с этой страницей" : "хранятся в этом браузере. На другом устройстве счёт начнётся с нуля"}.</p></section>`;
-  const f = $("#kf"); if (f) f.onsubmit = e => { e.preventDefault(); const v = $("#key").value.trim(); if (!/^sk-ant-/.test(v)) { $("#km").textContent = "Ключ Anthropic начинается с sk-ant-. Скопируй его целиком."; return; } Grade.setKey(v); V.checking(); $("#km").textContent = "Ключ сохранён, проверка с Claude включена."; };
+  const f = $("#kf"); if (f) f.onsubmit = e => { e.preventDefault(); const v = $("#key").value.trim(); if (!/^sk-ant-/.test(v)) { $("#km").textContent = "Ключ Anthropic начинается с sk-ant-. Скопируй его целиком."; return; } Grade.setKey(v); V.checking(); const km = $("#km"); km.textContent = "Проверяю ключ…";
+    Grade.test().then(() => { km.textContent = "Ключ работает. Теперь ответы проверяет Claude."; Live.burst(km, 30); }).catch(z => { km.textContent = "Ключ сохранён, но Claude не ответил: " + z.message; }); };
   const d = $("#del"); if (d) d.onclick = () => { Grade.setKey(""); V.checking(); };
 };
 
 /* ---------- routing ---------- */
 const chrome = () => { $("#mini").innerHTML = CH.map(c => `<i style="${isOn(c.n) ? "background:" + c.bg : ""}"></i>`).join(""); const n = dueList().length; $("#due").hidden = !n; $("#due").textContent = n; };
+let seen = null;
 const route = keep => {
   clearInterval(tick);
   const h = decodeURIComponent(location.hash.slice(1)) || "home", m = h.match(/^(ch|q)-(.+)$/);
   m ? V[m[1]](m[1] === "ch" ? +m[2] : m[2]) : (V[h] || V.home)();
   const tab = m ? "chapters" : h; $$("#nav a").forEach(a => a.getAttribute("href") === "#" + tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  chrome(); if (keep !== true) scrollTo(0, 0);
+  chrome(); Live.pill(); seen = location.hash; if (keep !== true) scrollTo({ top: 0, behavior: "instant" });
 };
-addEventListener("hashchange", () => route());
+/* choose the transition: a slide between questions, a curtain of bits between pages */
+addEventListener("hashchange", () => {
+  if (Live.off() || seen === location.hash) return route();
+  const id = h => (h || "").match(/^#q-(.+)$/), a = id(seen), b = id(location.hash);
+  if (a && b) return Live.slide(Q.ids.indexOf(b[1]) >= Q.ids.indexOf(a[1]) ? 1 : -1, () => route());
+  const m = location.hash.match(/^#(?:ch|q)-(\d)/), c = m && CH[m[1] - 1], N = { "#drill": "Конвертер", "#mock": "Пробник", "#review": "Повтор", "#chapters": "Главы", "#checking": "Проверка" };
+  Live.curtain(c ? CH.map(() => c.bg) : N[location.hash] ? CH.map(() => "#ffd02e") : CH.map(x => x.bg), c ? c.t : N[location.hash] || "Байт", c ? c.on : N[location.hash] ? "#1a1730" : "#fff", () => route());
+});
 Grade.ready.then(() => { if (Grade.inClaude() && !/TEXTAREA|INPUT/.test((document.activeElement || {}).tagName || "")) route(true); });
-route();
+route(); Live.enter();
 }

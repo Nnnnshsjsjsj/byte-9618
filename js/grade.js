@@ -35,7 +35,7 @@ const Grade = (() => {
       body: JSON.stringify({ model: "claude-sonnet-5-6", max_tokens: 3000, messages: [{ role: "user", content: prompt }] })
     });
     const j = await r.json();
-    if (!r.ok) throw new Error(r.status === 401 ? "Ключ не подошёл. Проверь его на странице «Проверка ответов»." : (j.error && j.error.message) || "Ошибка " + r.status);
+    if (!r.ok) throw new Error(r.status === 401 ? "ключ не подошёл, скопируй его ещё раз целиком" : /credit balance/i.test((j.error || {}).message || "") ? "на балансе Claude Console нет credits" : (j.error && j.error.message) || "Ошибка " + r.status);
     const s = j.content.filter(b => b.type === "text").map(b => b.text).join("");
     return JSON.parse(s.slice(s.indexOf("{"), s.lastIndexOf("}") + 1));
   };
@@ -75,6 +75,7 @@ Return only JSON: {"stem":"...","hint":"<one short hint in Russian>","parts":[{"
     if (!j.stem || !parts.length) throw new Error("Вопрос пришёл неполным. Попробуй ещё раз.");
     return { stem: String(j.stem), hint: String(j.hint || ""), parts, sub, ai: 1 };
   };
-  return { quick, ai, make, text, setKey, ready, markPrompt, hasKey: () => !!key, inClaude: () => !!sample, on: () => !!(sample || key) };
+  const test = async () => { const j = await ask('Reply with only this JSON: {"ok":true}'); if (!j || !j.ok) throw new Error("неожиданный ответ"); };
+  return { quick, ai, make, test, text, setKey, ready, markPrompt, hasKey: () => !!key, inClaude: () => !!sample, on: () => !!(sample || key) };
 })();
 if (typeof module !== "undefined") module.exports = Grade;
