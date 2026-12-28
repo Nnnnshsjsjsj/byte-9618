@@ -36,7 +36,7 @@ const all = c => [...BANK[c], ...extra(c)];
 const find = id => all(id.split("-")[0]).find(x => x.id === id);
 const score = x => { const a = S.a[x.id]; return a ? a.p.reduce((s, v) => s + (v || 0), 0) : 0; };
 const tried = x => !!S.a[x.id];
-const prog = c => { const L = BANK[c], m = L.reduce((s, x) => s + x.max, 0), g = L.reduce((s, x) => s + score(x), 0); return { g, m, p: Math.round(g / m * 100), n: L.filter(tried).length, of: L.length }; };
+const prog = c => { const L = BANK[c], m = L.reduce((s, x) => s + x.max, 0), g = L.reduce((s, x) => s + score(x), 0); return { g, m, p: Math.floor(g / m * 100 + 1e-9), n: L.filter(tried).length, of: L.length }; };
 const isOn = c => prog(c).p >= 70;
 const dueList = () => Object.keys(S.a).filter(id => S.a[id].due <= Date.now()).map(id => { try { return find(id); } catch (e) {} }).filter(Boolean).sort((x, y) => S.a[x.id].due - S.a[y.id].due);
 const record = (x, i, got) => {
