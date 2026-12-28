@@ -5,7 +5,7 @@ const view = $("#view");
 const DAY = 864e5, GAP = [0, 1, 3, 7, 16];
 
 /* ---------- saved state ---------- */
-const blank = () => ({ a: {}, d: {}, g: {}, r: {}, m: null });
+const blank = () => ({ a: {}, d: {}, g: {}, r: {}, w: {}, m: null });
 let S = blank(), db = null, saveT;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem("byte.v1") || "{}")); } catch (e) {}
 const persist = () => { try { localStorage.setItem("byte.v1", JSON.stringify(S)); } catch (e) {} };
@@ -23,7 +23,7 @@ const save = () => {
   if (snap.exists) {
     const o = Object.assign(blank(), JSON.parse(snap.data().json));
     for (const k in o.a) if (!S.a[k] || S.a[k].t < o.a[k].t) S.a[k] = o.a[k];
-    S.d = { ...o.d, ...S.d }; S.r = Object.keys(S.r).length ? S.r : o.r; if (!S.m) S.m = o.m;
+    S.d = { ...o.d, ...S.d }; S.w = { ...o.w, ...S.w }; S.r = Object.keys(S.r).length ? S.r : o.r; if (!S.m) S.m = o.m;
     for (const c in o.g) S.g[c] = [...(S.g[c] || []), ...o.g[c].filter(x => !(S.g[c] || []).some(y => y.key === x.key))];
     persist(); chrome(); if (!document.activeElement || !/TEXTAREA|INPUT/.test(document.activeElement.tagName)) route(true);
   }
@@ -123,8 +123,27 @@ const partHTML = (x, i, mock) => {
   const p = x.parts[i], w = p[0].split(" ")[0].toLowerCase().replace(/\W/g, ""), k = x.id + "." + i;
   return `<section class="part" data-i="${i}"><div class="ask"><b>(${letter(i)})</b><p class="br">${esc(p[0])}</p><span class="mk">[${p[1]}]</span></div>
   ${!mock && WORDS[w] ? `<p class="word">${p[0].split(" ")[0]}: ${WORDS[w][0].toLowerCase() + WORDS[w].slice(1)}</p>` : ""}
-  <textarea id="t-${k.replace(".", "-")}" data-k="${k}" class="${codey(p[0]) ? "mono" : ""}" aria-label="Ответ на часть ${letter(i)}" placeholder="Ответь на английском, как на экзамене" ${codey(p[0]) ? 'spellcheck="false" autocapitalize="off"' : ""}>${esc((mock ? S.m.ans[k] : S.d[k]) || "")}</textarea>
+  <div class="calc" hidden></div><textarea id="t-${k.replace(".", "-")}" data-k="${k}" class="${codey(p[0]) ? "mono" : ""}" aria-label="Ответ на часть ${letter(i)}" placeholder="Ответь на английском, как на экзамене" ${codey(p[0]) ? 'spellcheck="false" autocapitalize="off"' : ""}>${esc((mock ? S.m.ans[k] : S.d[k]) || "")}</textarea>
   ${mock ? "" : `<div class="acts"><button class="btn sm chk">Проверить</button><button class="link msb">Показать mark scheme</button></div><div class="out" aria-live="polite"></div><div class="msx"></div>`}</section>`;
+};
+/* calculation pad above (or instead of) the textarea */
+const bindPad = (el, x, i, W) => {
+  const sp = Pad.get(x, i), box = $(".calc", el), ta = $("textarea", el), k = x.id + "." + i; if (!sp) return;
+  if (sp.keys) { box.hidden = false; box.className = "calc plain"; return Pad.palette(box, sp, ta); }
+  const st = W[k] = W[k] || {}, bar = document.createElement("div"); bar.className = "acts calcbar"; bar.innerHTML = `<button type="button" class="link sw2"></button><button type="button" class="link cl">Очистить</button>`; ta.after(bar);
+  let live = false;
+  const put = t => { if (!live || st.txt) return; ta.value = t; ta.dispatchEvent(new Event("input")); };
+  const draw = () => {
+    if (ta.value.trim() && !st.r && !st.s) st.txt = true;
+    box.hidden = !!st.txt; ta.hidden = !st.txt; $(".sw2", bar).textContent = st.txt ? "Считать по клеточкам" : "Ответить текстом"; $(".cl", bar).hidden = !!st.txt;
+    live = false; box.innerHTML = ""; const inner = document.createElement("div"); box.append(inner); if (!st.txt) Pad.mount(inner, sp, st, put); live = true;
+  };
+  $(".sw2", bar).onclick = () => {
+    if (st.txt) { ["txt", "r", "s", "t", "a", "o", "pos", "op"].forEach(z => delete st[z]); ta.value = ""; ta.dispatchEvent(new Event("input")); } else st.txt = true;
+    draw(); save(); if (st.txt) ta.focus();
+  };
+  $(".cl", bar).onclick = () => { Object.keys(st).forEach(z => { if (z !== "self") delete st[z]; }); ta.value = ""; ta.dispatchEvent(new Event("input")); draw(); };
+  draw();
 };
 const pips = (g, m) => `<span class="pips" aria-hidden="true">${Array.from({ length: m }, (_, i) => `<i class="${i < g ? "y" : ""}"></i>`).join("")}</span>`;
 const bindPart = (el, x, i) => {
@@ -132,6 +151,7 @@ const bindPart = (el, x, i) => {
   let last = null, shown = false;
   ta.oninput = () => { S.d[k] = ta.value; save(); };
   ta.onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); btn.click(); } };
+  bindPad(el, x, i, S.w);
   const draw = (r, note) => {
     const cls = r.got >= p[1] ? "full" : r.got ? "" : "zero", miss = p[1] - r.got;
     const hits = p[2].filter((_, j) => r.hit[j]).map(Grade.text);
@@ -155,7 +175,7 @@ const bindPart = (el, x, i) => {
   $(".msb", el).onclick = () => { if (shown) { shown = false; box.innerHTML = ""; $(".msb", el).textContent = "Показать mark scheme"; } else scheme(); };
   btn.onclick = async () => {
     const v = ta.value.trim();
-    if (!v) { out.innerHTML = `<div class="res"><p style="margin:0">Сначала напиши ответ, хотя бы одну мысль.</p></div>`; ta.focus(); return; }
+    if (!v) { out.innerHTML = `<div class="res"><p style="margin:0">${ta.hidden ? "Сначала заполни клеточки до конца." : "Сначала напиши ответ, хотя бы одну мысль."}</p></div>`; if (!ta.hidden) ta.focus(); return; }
     let note = "";
     if (Grade.on()) {
       btn.disabled = true; btn.innerHTML = `<i class="spin"></i>Читаю ответ`;
@@ -185,16 +205,16 @@ V.q = id => {
 V.drill = () => {
   const ids = Object.keys(Drill.T); let set = S.r._set || ["d2b", "b2d", "b2h", "h2d", "t2d", "d2t"], q, done = false, streak = 0;
   view.innerHTML = `<section class="sunny"><div class="in drill"><div><h1 style="font-size:clamp(20px,2.4vw,28px)" id="ask"></h1><div class="big" id="big"></div></div><div>
-    <div class="tog" id="tog" hidden></div><form id="f"><input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" placeholder="Ответ"><div class="acts" style="margin-top:12px"><button class="btn" id="ok">Проверить</button><button class="btn ghost" type="button" id="skip">Пропустить</button><span id="str"></span></div></form><div id="o" aria-live="polite"></div></div></div></section>
+    <div class="calc" id="dp"></div><form id="f"><input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" placeholder="Ответ"><div class="acts" style="margin-top:12px"><button class="btn" id="ok">Проверить</button><button class="btn ghost" type="button" id="skip">Пропустить</button><span id="str"></span></div></form><div id="o" aria-live="polite"></div></div></div></section>
     <section class="in pad"><h2>Что тренируем</h2><div class="chips" style="margin-top:18px;--c:#1b62f0;--on:#fff">${ids.map(d => `<label><input type="checkbox" value="${d}" ${set.includes(d) ? "checked" : ""}><span>${Drill.T[d][0]}</span></label>`).join("")}</div>
     <h2 style="margin-top:44px">Точность</h2><div class="tal" id="tal"></div></section>`;
   const tal = () => { const L = ids.filter(d => S.r[d]); $("#tal").innerHTML = L.length ? L.map(d => { const [a, b] = S.r[d]; return `<div><span>${Drill.T[d][0]}: <b>${a} из ${b}</b></span><div class="bar"><i style="width:${a / b * 100}%"></i></div></div>`; }).join("") : `<p class="mute">Реши первую задачу, и здесь появится счёт по каждому типу.</p>`; };
   const nw = () => {
     done = false; q = Drill.make(set[Math.floor(Math.random() * set.length)]); $("#ask").textContent = q.ask; $("#big").textContent = q.big; $("#ans").value = ""; $("#o").innerHTML = ""; $("#ok").textContent = "Проверить"; $("#skip").hidden = false;
-    const t = $("#tog"); t.hidden = !q.bits; t.innerHTML = q.bits ? Array.from({ length: 8 }, (_, i) => `<button type="button" aria-pressed="false" aria-label="Бит ${7 - i}"><i>0</i></button>`).join("") : "";
-    $$("button", t).forEach(b => b.onclick = () => { if (done) return; const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", v); b.firstChild.textContent = +v; $("#ans").value = $$("button", t).map(z => z.textContent).join("").replace(/(.{4})(?=.)/, "$1 "); });
+    const el = document.createElement("div"); $("#dp").replaceChildren(el); let live = false;
+    Pad.mount(el, Pad.drill(q), { self: S.r._self }, (t, v) => { if (live && !done) $("#ans").value = q.bits ? v.replace(/(.{4})(?=.)/, "$1 ") : v; }); live = true;
+    el.addEventListener("change", e => { if (e.target.type === "checkbox") { S.r._self = e.target.checked; save(); } });
   };
-  $("#ans").oninput = () => { if (!q.bits) return; const v = $("#ans").value.replace(/\s/g, ""); if (/^[01]{8}$/.test(v)) $$("#tog button").forEach((b, i) => { b.setAttribute("aria-pressed", v[i] == 1); b.firstChild.textContent = v[i]; }); };
   $("#f").onsubmit = e => {
     e.preventDefault(); if (done) { nw(); $("#ans").focus({ preventScroll: true }); return; }
     const v = $("#ans").value.trim(); if (!v) return $("#ans").focus();
@@ -227,12 +247,13 @@ const mockRun = () => {
   view.innerHTML = `<div class="clock"><div class="in"><b id="cl" role="timer"></b><span>${qn(L.length)}, ${pts(S.m.sum)}</span><button class="btn sm" id="fin">Сдать</button></div></div>
     <div class="in">${L.map((x, i) => `<article class="mq" data-id="${x.id}" style="${vars(x.ch)}"><h3 style="margin-bottom:12px">Вопрос ${i + 1}</h3><div class="stem">${rich(x.stem)}</div>${x.parts.map((_, j) => partHTML(x, j, 1)).join("")}</article>`).join("")}<div class="acts pad"><button class="btn" id="fin2">Сдать пробник</button><button class="link" id="quit">Выйти без проверки</button></div></div>`;
   $$("textarea").forEach(t => t.oninput = () => { S.m.ans[t.dataset.k] = t.value; save(); });
+  S.m.w = S.m.w || {}; $$(".mq").forEach((a, n) => $$(".part", a).forEach(el => bindPad(el, L[n], +el.dataset.i, S.m.w)));
   const clock = () => { const s = Math.max(0, Math.round((S.m.end - Date.now()) / 1000)), el = $("#cl"); if (!el) return clearInterval(tick); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; if (!s) { clearInterval(tick); finish(); } };
   let busy = false;
   const finish = async () => {
     if (busy) return; busy = true; clearInterval(tick); $$("#fin,#fin2").forEach(b => { b.disabled = true; b.innerHTML = `<i class="spin"></i>Проверяю`; });
     const jobs = L.flatMap(x => x.parts.map((p, i) => ({ x, p, i, v: (S.m.ans[x.id + "." + i] || "").trim() }))), res = {}; let by = Grade.on() ? "ai" : "quick", at = 0;
-    const work = async () => { while (at < jobs.length) { const j = jobs[at++]; let r = null; if (j.v && Grade.on()) try { r = await Grade.ai(j.x, j.p, j.v); } catch (e) { by = "mixed"; } if (!r) r = j.v ? Grade.quick(j.p, j.v) : { got: 0, hit: [] }; res[j.x.id + "." + j.i] = r.got; S.d[j.x.id + "." + j.i] = j.v || S.d[j.x.id + "." + j.i] || ""; record(j.x, j.i, r.got); } };
+    const work = async () => { while (at < jobs.length) { const j = jobs[at++]; let r = null; if (j.v && Grade.on()) try { r = await Grade.ai(j.x, j.p, j.v); } catch (e) { by = "mixed"; } if (!r) r = j.v ? Grade.quick(j.p, j.v) : { got: 0, hit: [] }; res[j.x.id + "." + j.i] = r.got; if (j.v) S.w[j.x.id + "." + j.i] = (S.m.w || {})[j.x.id + "." + j.i]; S.d[j.x.id + "." + j.i] = j.v || S.d[j.x.id + "." + j.i] || ""; record(j.x, j.i, r.got); } };
     await Promise.all([work(), work(), work()]);
     S.m.res = res; S.m.by = by; S.m.done = Date.now(); save(); if (location.hash === "#mock") { route(); scrollTo(0, 0); }
   };

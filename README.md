@@ -10,6 +10,7 @@ Eight chapters are the eight bits of a byte. Score 70% of the marks in a chapter
 
 - 98 questions, 226 parts, 523 marks across syllabus chapters 1 to 8, each with a mark scheme
 - Answers typed in your own words, checked part by part, with retries
+- Calculation pads: click bits under their place values, drag numbers into a formula, fill carries, truth tables and trace tables. The pad can do the arithmetic, or leave it to you as in the exam, where calculators are not allowed
 - Endless converter drills: binary, hex, two's complement, BCD, shifts, masks, file sizes
 - Timed mocks at exam pace (1.2 minutes per mark)
 - Spaced review: a question comes back after 1, 3, 7 and 16 days, or the next day after a mistake
