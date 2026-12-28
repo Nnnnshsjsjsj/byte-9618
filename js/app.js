@@ -5,7 +5,7 @@ const view = $("#view");
 const DAY = 864e5, GAP = [0, 1, 3, 7, 16];
 
 /* ---------- saved state ---------- */
-const blank = () => ({ a: {}, d: {}, g: {}, r: {}, w: {}, m: null });
+const blank = () => ({ a: {}, d: {}, g: {}, r: {}, w: {}, l: {}, m: null });
 let S = blank(), db = null, saveT;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem("byte.v1") || "{}")); } catch (e) {}
 const persist = () => { try { localStorage.setItem("byte.v1", JSON.stringify(S)); } catch (e) {} };
@@ -23,7 +23,7 @@ const save = () => {
   if (snap.exists) {
     const o = Object.assign(blank(), JSON.parse(snap.data().json));
     for (const k in o.a) if (!S.a[k] || S.a[k].t < o.a[k].t) S.a[k] = o.a[k];
-    S.d = { ...o.d, ...S.d }; S.w = { ...o.w, ...S.w }; S.r = Object.keys(S.r).length ? S.r : o.r; if (!S.m) S.m = o.m;
+    S.d = { ...o.d, ...S.d }; S.w = { ...o.w, ...S.w }; for (const k in o.l || {}) S.l[k] = Math.max(S.l[k] || 0, o.l[k]); S.r = Object.keys(S.r).length ? S.r : o.r; if (!S.m) S.m = o.m;
     for (const c in o.g) S.g[c] = [...(S.g[c] || []), ...o.g[c].filter(x => !(S.g[c] || []).some(y => y.key === x.key))];
     persist(); chrome(); if (!document.activeElement || !/TEXTAREA|INPUT/.test(document.activeElement.tagName)) route(true);
   }
@@ -101,7 +101,7 @@ V.ch = n => {
   const g = prog(n), L = all(n), left = L.filter(x => !tried(x));
   view.innerHTML = `<section class="on" style="${vars(n)}"><div class="in cover"><div><a class="crumb" href="#chapters">Все главы</a><h1>${c.t}</h1><p class="lead">${c.ru}.</p>
     <div class="bar"><i style="width:${g.p}%"></i></div><span class="barl">${g.g} из ${g.m} баллов${g.p >= 70 ? ", бит включён" : `, до включения бита ещё ${Math.ceil(g.m * .7) - g.g}`}</span>
-    <div class="acts"><button class="btn" id="seq">${left.length && left.length < L.length ? "Продолжить" : "Решать по порядку"}</button><button class="btn ghost" id="weak">Слабые места</button></div>
+    <div class="acts"><button class="btn" id="seq">${left.length && left.length < L.length ? "Продолжить" : "Решать по порядку"}</button><button class="btn ghost" id="weak">Слабые места</button>${n === 3 || n === 4 ? `<a class="btn ghost" href="#lab${n === 4 ? "-cpu" : ""}">${n === 4 ? "Процессор в 3D" : "Модели в 3D"}</a>` : ""}</div>
     ${c.v.length ? `<div class="vids">${c.v.map(v => `<a href="${v[1]}" target="_blank" rel="noopener">Crash Course: ${esc(v[0])}</a>`).join("")}</div>` : ""}</div>${ART[n]}</div></section>
     <section class="in">${Object.entries(c.subs).map(([k, t]) => { const l = L.filter(x => x.sub === k); return `<div class="sec"><div class="side"><h3>${k} ${t}</h3><p class="mute">${qn(l.length)}, ${pts(l.reduce((s, x) => s + x.max, 0))}</p>${Grade.on() ? `<button class="btn ghost sm" data-gen="${k}">Новый вопрос от Claude</button><p class="mute" data-msg="${k}"></p>` : ""}</div><ul class="qs">${l.map(rowQ).join("")}</ul></div>`; }).join("")}</section>`;
   const from = "ch-" + n, name = "Глава " + n;
@@ -198,6 +198,7 @@ V.q = id => {
   <div class="in work" style="${vars(x.ch)}"><div><div class="stem">${rich(x.stem)}</div>${x.parts.map((_, j) => partHTML(x, j)).join("")}
     <div class="pn">${prev ? `<a class="btn ghost" href="#q-${prev}">Назад</a>` : "<span></span>"}${next ? `<a class="btn" href="#q-${next}">Следующий вопрос</a>` : `<a class="btn" href="#${Q.from}">Закончить</a>`}</div></div>
   <aside class="aside">${Live.Bit.html}<div class="extra"><h3>${x.sub} ${esc(c.subs[x.sub] || "")}</h3><p class="mute">${pts(x.max)}, около ${Math.max(1, Math.round(x.max * 1.2))} мин на экзамене${x.ai ? ". Вопрос написал Claude, числа в нём стоит перепроверить" : ""}</p></div>
+    ${IN3D[x.id] ? `<a class="btn ghost sm" href="#lab-${IN3D[x.id]}">Посмотреть в 3D</a>` : ""}
     ${x.hint ? `<details><summary>Подсказка</summary><p>${esc(x.hint)}</p></details>` : ""}
     <div class="extra"><h3>Проверка</h3><p class="mute">${Grade.on() ? "Ответ читает Claude и объясняет, чего не хватает." : `Быстрая, по ключевым словам. <a href="#checking">Включить Claude</a>`} Ctrl или ⌘ + Enter проверяет часть.</p></div></aside></div>`;
   $$(".part").forEach(el => bindPart(el, x, +el.dataset.i)); segs(x); Live.Bit.mount(x.ch);
@@ -295,14 +296,25 @@ V.checking = () => {
   const d = $("#del"); if (d) d.onclick = () => { Grade.setKey(""); V.checking(); };
 };
 
+/* ---------- 3D lab: loaded only when it is opened ---------- */
+const IN3D = { "4-1": "cpu", "4-2": "cpu", "4-3": "cpu", "4-4": "cpu", "4-5": "cpu", "4-7": "cpu", "4-8": "cpu", "3-3": "printer", "3-4": "printer3d", "3-5": "sound", "3-6": "hdd", "3-7": "ssd", "3-8": "optical", "3-9": "touch", "3-10": "vr", "3-12": "ram", "3-13": "ram" };
+let Lab = null, ver = ((document.currentScript || {}).src || "").split("?")[1] || "";
+const labCtx = { best: k => S.l[k] || 0, save: (k, n) => { S.l[k] = Math.max(S.l[k] || 0, n); save(); }, url: u => u + (ver ? "?" + ver : ""), solve: (ids, from, name) => start(ids, from, name), party: (el, n) => Live.burst(el, n), shake: el => Live.shake(el), shot: /[?&]shot/.test(location.search) };
+V.lab = async id => {
+  const here = location.hash; view.innerHTML = `<section class="in pad"><p class="mute">Открываю 3D…</p></section>`;
+  try { Lab = Lab || await import("./lab.js" + (ver ? "?" + ver : "")); } catch (e) { view.innerHTML = `<section class="in pad text"><h1>3D не загрузилось</h1><p>Проверь интернет и обнови страницу.</p></section>`; return; }
+  if (location.hash !== here) return; id ? Lab.open(view, id, labCtx) : (Lab.index(view, labCtx), Live.enter());
+};
+
 /* ---------- routing ---------- */
 const chrome = () => { $("#mini").innerHTML = CH.map(c => `<i style="${isOn(c.n) ? "background:" + c.bg : ""}"></i>`).join(""); const n = dueList().length; $("#due").hidden = !n; $("#due").textContent = n; };
 let seen = null;
 const route = keep => {
   clearInterval(tick);
-  const h = decodeURIComponent(location.hash.slice(1)) || "home", m = h.match(/^(ch|q)-(.+)$/);
-  m ? V[m[1]](m[1] === "ch" ? +m[2] : m[2]) : (V[h] || V.home)();
-  const tab = m ? "chapters" : h; $$("#nav a").forEach(a => a.getAttribute("href") === "#" + tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  const h = decodeURIComponent(location.hash.slice(1)) || "home", m = h.match(/^(ch|q)-(.+)$/), L3 = h.match(/^lab(?:-(.+))?$/);
+  if (L3 && keep === true && view.querySelector(".lab,.labs")) return;
+  if (Lab) Lab.stop(); L3 ? V.lab(L3[1]) : m ? V[m[1]](m[1] === "ch" ? +m[2] : m[2]) : (V[h] || V.home)();
+  const tab = m ? "chapters" : L3 ? "lab" : h; $$("#nav a").forEach(a => a.getAttribute("href") === "#" + tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   chrome(); Live.pill(); seen = location.hash; if (keep !== true) scrollTo({ top: 0, behavior: "instant" });
 };
 /* choose the transition: a slide between questions, a curtain of bits between pages */
@@ -310,8 +322,8 @@ addEventListener("hashchange", () => {
   if (Live.off() || seen === location.hash) return route();
   const id = h => (h || "").match(/^#q-(.+)$/), a = id(seen), b = id(location.hash);
   if (a && b) return Live.slide(Q.ids.indexOf(b[1]) >= Q.ids.indexOf(a[1]) ? 1 : -1, () => route());
-  const m = location.hash.match(/^#(?:ch|q)-(\d)/), c = m && CH[m[1] - 1], N = { "#drill": "Конвертер", "#mock": "Пробник", "#review": "Повтор", "#chapters": "Главы", "#checking": "Проверка" };
-  Live.curtain(c ? CH.map(() => c.bg) : N[location.hash] ? CH.map(() => "#ffd02e") : CH.map(x => x.bg), c ? c.t : N[location.hash] || "Байт", c ? c.on : N[location.hash] ? "#1a1730" : "#fff", () => route());
+  const m = location.hash.match(/^#(?:ch|q)-(\d)/), c = m && CH[m[1] - 1], N = { "#lab": "3D", "#drill": "Конвертер", "#mock": "Пробник", "#review": "Повтор", "#chapters": "Главы", "#checking": "Проверка" };
+  Live.curtain(c ? CH.map(() => c.bg) : N[location.hash] ? CH.map(() => "#ffd02e") : CH.map(x => x.bg), c ? c.t : N[location.hash] || (location.hash.startsWith("#lab") ? "3D" : "Байт"), c ? c.on : N[location.hash] ? "#1a1730" : "#fff", () => route());
 });
 Grade.ready.then(() => { if (Grade.inClaude() && !/TEXTAREA|INPUT/.test((document.activeElement || {}).tagName || "")) route(true); });
 route(); Live.enter();
